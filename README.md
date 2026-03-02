@@ -2,7 +2,7 @@
 
 **Lightweight scheduling intelligence for small and medium medical practices.**
 
-DrNotify is not a full EHR or booking system. It is an overlay that sits alongside your existing scheduling: start/stop appointments, track real-time delay, and automatically notify patients by SMS when the clinic is running behind or on time.
+DrNotify is a plugin that sits alongside your existing scheduling: start/stop appointments, track real-time delay, and automatically notify patients by SMS when your clinic is running behind time.
 
 ---
 
