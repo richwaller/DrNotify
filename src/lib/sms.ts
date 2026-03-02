@@ -1,0 +1,162 @@
+/**
+ * SMS notification logic and Twilio integration.
+ * Avoids spamming: only send once per threshold crossing (track per appointment).
+ */
+
+import type { Appointment, Settings, SmsLog } from "@/types";
+import { cumulativeDelayMinutes, revisedArrivalTime } from "./delayEngine";
+import { store } from "./store";
+
+/** Format time for SMS e.g. "10:25am" */
+function formatTimeForSms(iso: string): string {
+  const d = new Date(iso);
+  const h = d.getHours();
+  const m = d.getMinutes();
+  const ampm = h >= 12 ? "pm" : "am";
+  const h12 = h % 12 || 12;
+  return `${h12}:${m.toString().padStart(2, "0")}${ampm}`;
+}
+
+/** Derive last name from full name (last word); title we don't have so use empty unless we add it later */
+function getPatientLastName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  return parts.length > 1 ? parts[parts.length - 1]! : fullName;
+}
+
+export type SmsVariant = "on_time" | "running_behind";
+
+const DEFAULT_DELAY_TEMPLATE = `Hi {Title} {Last Name}, {Dr Name} is running {Current Delay Time} behind today.
+Please arrive at {Adjusted Appointment Time} so you won't have to wait. We apologise for the inconvenience. We'll update you if anything changes.`;
+
+export function buildSmsMessage(
+  variant: SmsVariant,
+  patientName: string,
+  clinicianName: string,
+  scheduledTime: string,
+  revisedArrivalIso?: string,
+  delayMinutes?: number,
+  clinicName: string = "Your Clinic",
+  customDelayTemplate?: string
+): string {
+  const scheduledStr = formatTimeForSms(scheduledTime);
+  if (variant === "on_time") {
+    return `Hi ${patientName}, your ${scheduledStr} appointment with ${clinicianName} is running on time. See you shortly. – ${clinicName}`;
+  }
+  const revisedStr = revisedArrivalIso ? formatTimeForSms(revisedArrivalIso) : scheduledStr;
+  const delayStr = delayMinutes != null ? `${delayMinutes} minutes` : "a bit";
+  const template = (customDelayTemplate?.trim() || DEFAULT_DELAY_TEMPLATE)
+    .replace(/\{Title\}/g, "") // optional: add patient.title to type later
+    .replace(/\{Last Name\}/g, getPatientLastName(patientName))
+    .replace(/\{Dr Name\}/g, clinicianName)
+    .replace(/\{Current Delay Time\}/g, delayStr)
+    .replace(/\{Adjusted Appointment Time\}/g, revisedStr)
+    .replace(/\{Clinic Name\}/g, clinicName);
+  return template.replace(/\s{2,}/g, " ").trim();
+}
+
+/** In-memory: last delay we notified for each appointment (to avoid duplicate sends) */
+const lastNotifiedDelayByAppointment = new Map<string, number>();
+/** Already sent "on time" for these appointments today */
+const sentOnTimeAppointmentIds = new Set<string>();
+
+/**
+ * Decide whether we should send "running behind" SMS for this appointment.
+ * Only send once per threshold crossing (e.g. first time delay goes over 10 min).
+ */
+export function shouldSendDelaySms(
+  appointmentId: string,
+  delayMinutes: number,
+  thresholdMinutes: number
+): boolean {
+  const last = lastNotifiedDelayByAppointment.get(appointmentId) ?? -1;
+  if (delayMinutes < thresholdMinutes) return false;
+  if (last >= thresholdMinutes) return false; // already sent for this threshold
+  lastNotifiedDelayByAppointment.set(appointmentId, delayMinutes);
+  return true;
+}
+
+/**
+ * Send SMS via Twilio. Returns SmsLog with status.
+ * If Twilio credentials are missing or invalid, returns a log with status "failed".
+ */
+export async function sendSms(
+  to: string,
+  body: string,
+  settings: Settings
+): Promise<{ sid?: string; status: SmsLog["status"]; error?: string }> {
+  if (!settings.smsEnabled || !settings.twilioAccountSid || !settings.twilioAuthToken || !settings.twilioFromNumber) {
+    return { status: "failed", error: "SMS not configured or disabled" };
+  }
+  try {
+    const twilio = await import("twilio");
+    const client = twilio.default(settings.twilioAccountSid, settings.twilioAuthToken);
+    const message = await client.messages.create({
+      body,
+      from: settings.twilioFromNumber,
+      to,
+    });
+    return { sid: message.sid, status: message.status === "delivered" ? "delivered" : "sent" };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { status: "failed", error: message };
+  }
+}
+
+/**
+ * Evaluate and send SMS for an appointment (on-time or running behind).
+ * Uses store appointments and settings.
+ */
+export async function evaluateAndSendSms(
+  appointment: Appointment,
+  clinicianName: string,
+  clinicName: string = "Your Clinic"
+): Promise<SmsLog | null> {
+  const settings = store.getSettings();
+  const appointments = store.getAppointments();
+  const now = new Date();
+  const delay = cumulativeDelayMinutes(now, appointments, appointment.clinicianId);
+  const scheduledStart = appointment.scheduledStart;
+  const revisedIso = revisedArrivalTime(
+    appointment,
+    appointments,
+    settings.safetyBufferMinutes
+  );
+
+  const variant: SmsVariant = delay >= settings.delayNotificationThresholdMinutes ? "running_behind" : "on_time";
+  const sendBehind = variant === "running_behind" && shouldSendDelaySms(
+    appointment.id,
+    delay,
+    settings.delayNotificationThresholdMinutes
+  );
+  const sendOnTime = variant === "on_time" && !sentOnTimeAppointmentIds.has(appointment.id);
+
+  if (!sendOnTime && !sendBehind) return null;
+  if (sendOnTime) sentOnTimeAppointmentIds.add(appointment.id);
+
+  const message = buildSmsMessage(
+    variant,
+    appointment.patient.name,
+    clinicianName,
+    scheduledStart,
+    revisedIso,
+    delay,
+    clinicName,
+    settings.smsDelayTemplate
+  );
+
+  const result = await sendSms(appointment.patient.phone, message, settings);
+  const log: SmsLog = {
+    id: `sms-${Date.now()}-${appointment.id}`,
+    appointmentId: appointment.id,
+    patientId: appointment.patientId,
+    patientName: appointment.patient.name,
+    patientPhone: appointment.patient.phone,
+    message,
+    status: result.status,
+    sentAt: new Date().toISOString(),
+    twilioSid: result.sid,
+    error: result.error,
+  };
+  store.addSmsLog(log);
+  return log;
+}
