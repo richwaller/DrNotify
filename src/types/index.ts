@@ -21,6 +21,21 @@ export interface Patient {
   phone: string;
 }
 
+/**
+ * Booking category for an appointment. In production this maps from the
+ * practice management system's appointment reason / service code.
+ * Drives the modelled ("learned") duration used by the day projection.
+ *
+ * These mirror common GP diary tags (e.g. Best Practice / MedicalDirector).
+ */
+export type AppointmentType =
+  | "standard_consult"
+  | "script_renewal"
+  | "results_review"
+  | "complex_consult"
+  | "new_patient"
+  | "minor_procedure";
+
 export interface Appointment {
   id: AppointmentId;
   clinicianId: ClinicianId;
@@ -34,6 +49,8 @@ export interface Appointment {
   actualEnd: string | null;
   /** Duration in minutes as originally scheduled */
   scheduledDurationMinutes: number;
+  /** Booking type/tag. Optional for backwards compatibility; defaults to "standard_consult". */
+  appointmentType?: AppointmentType;
 }
 
 export type SmsStatus = "pending" | "sent" | "delivered" | "failed";
@@ -62,6 +79,12 @@ export interface Settings {
   safetyBufferMinutes: number;
   /** How many minutes before the appointment to send the text (default 60) */
   textScheduleMinutesAhead: number;
+  /**
+   * Lead time (minutes) before a patient's ORIGINAL appointment time at which
+   * we evaluate their projected wait and, if it exceeds the threshold, send the
+   * heads-up SMS. Default 45.
+   */
+  notifyLeadMinutes: number;
   /** Custom SMS template for "running behind" messages. Placeholders: {Title}, {Last Name}, {Dr Name}, {Current Delay Time}, {Adjusted Appointment Time}, {Clinic Name} */
   smsDelayTemplate?: string;
 }

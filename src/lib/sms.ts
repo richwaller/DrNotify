@@ -4,8 +4,8 @@
  */
 
 import type { Appointment, Settings, SmsLog } from "@/types";
-import { cumulativeDelayMinutes, revisedArrivalTime } from "./delayEngine";
 import { store } from "./store";
+import { projectAppointment, getNotifyDecision } from "./scheduleProjection";
 
 /** Format time for SMS e.g. "10:25am" */
 function formatTimeForSms(iso: string): string {
@@ -56,8 +56,6 @@ export function buildSmsMessage(
 
 /** In-memory: last delay we notified for each appointment (to avoid duplicate sends) */
 const lastNotifiedDelayByAppointment = new Map<string, number>();
-/** Already sent "on time" for these appointments today */
-const sentOnTimeAppointmentIds = new Set<string>();
 
 /**
  * Decide whether we should send "running behind" SMS for this appointment.
@@ -103,8 +101,15 @@ export async function sendSms(
 }
 
 /**
- * Evaluate and send SMS for an appointment (on-time or running behind).
- * Uses store appointments and settings.
+ * Evaluate and (if due) send the heads-up SMS for one appointment.
+ *
+ * New workflow rule:
+ *   1. Project the clinician's day and read THIS patient's projected wait.
+ *   2. Only notify if projected wait > delayNotificationThresholdMinutes.
+ *   3. Only send once we're within notifyLeadMinutes of the ORIGINAL time
+ *      (i.e. the T-45 window), and only once per appointment.
+ *   4. The message references the original time + a revised clinic arrival time;
+ *      it never tells the patient when to leave home.
  */
 export async function evaluateAndSendSms(
   appointment: Appointment,
@@ -114,30 +119,34 @@ export async function evaluateAndSendSms(
   const settings = store.getSettings();
   const appointments = store.getAppointments();
   const now = new Date();
-  const delay = cumulativeDelayMinutes(now, appointments, appointment.clinicianId);
-  const scheduledStart = appointment.scheduledStart;
-  const revisedIso = revisedArrivalTime(
-    appointment,
-    appointments,
+
+  const projection = projectAppointment(appointments, appointment.id, now);
+  if (!projection || projection.status !== "upcoming") return null;
+
+  const leadMinutes = settings.notifyLeadMinutes ?? 45;
+  const decision = getNotifyDecision(
+    projection,
+    now,
+    settings.delayNotificationThresholdMinutes,
+    leadMinutes,
     settings.safetyBufferMinutes
   );
 
-  const variant: SmsVariant = delay >= settings.delayNotificationThresholdMinutes ? "running_behind" : "on_time";
-  const sendBehind = variant === "running_behind" && shouldSendDelaySms(
-    appointment.id,
-    delay,
-    settings.delayNotificationThresholdMinutes
-  );
-  const sendOnTime = variant === "on_time" && !sentOnTimeAppointmentIds.has(appointment.id);
+  // Only send when over threshold AND inside the lead window.
+  if (decision.state !== "sent") return null;
 
-  if (!sendOnTime && !sendBehind) return null;
-  if (sendOnTime) sentOnTimeAppointmentIds.add(appointment.id);
+  const delay = decision.projectedDelayMinutes;
+  const revisedIso = decision.recommendedArrival.toISOString();
+
+  if (!shouldSendDelaySms(appointment.id, delay, settings.delayNotificationThresholdMinutes)) {
+    return null;
+  }
 
   const message = buildSmsMessage(
-    variant,
+    "running_behind",
     appointment.patient.name,
     clinicianName,
-    scheduledStart,
+    appointment.scheduledStart,
     revisedIso,
     delay,
     clinicName,

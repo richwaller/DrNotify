@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { useStore } from "@/store/useStore";
 import { ClinicianCard } from "@/components/ClinicianCard";
 import { UpcomingList } from "@/components/UpcomingList";
+import { WorkflowExplainer } from "@/components/WorkflowExplainer";
+import { currentClinicianDelayMinutes } from "@/lib/scheduleProjection";
 
 function formatDateWithTime(d: Date): string {
   const weekday = d.toLocaleDateString("en-GB", { weekday: "long" });
@@ -18,15 +20,12 @@ function formatDateWithTime(d: Date): string {
   return `${weekday}, ${day}/${month}/${year}, ${time}`;
 }
 
-/** Fixed display time for demo: today 09:15 (clock and delays are display-only). */
+/** Fixed display time for demo: today 09:45 (clock and delays are display-only). */
 const DEMO_DISPLAY_TIME = (() => {
   const d = new Date();
-  d.setHours(9, 15, 0, 0);
+  d.setHours(9, 45, 0, 0);
   return d;
 })();
-
-/** Display-only delays: clinicians 13, 21, 5 min. */
-const DEMO_CLINICIAN_DELAYS = [13, 21, 5];
 
 /** Mock stats for avg appointment today and vs 30-day (replace with real data later). */
 const MOCK_AVG_APPOINTMENT_TODAY_MIN = 23;
@@ -36,7 +35,6 @@ export default function TodayPage() {
   const {
     appointments,
     clinicians,
-    smsLogs,
     settings,
     fetchSmsLogs,
     startAppointment,
@@ -46,22 +44,33 @@ export default function TodayPage() {
   const [sending, setSending] = useState(false);
   const displayTime = useMemo(() => new Date(DEMO_DISPLAY_TIME.getTime()), []);
 
-  const clinicianDelayOverrides = useMemo(
+  const safetyBuffer = settings?.safetyBufferMinutes ?? 5;
+  const notifyThreshold = settings?.delayNotificationThresholdMinutes ?? 10;
+  const notifyLead = settings?.notifyLeadMinutes ?? 45;
+
+  // Current running delay per clinician comes from the projection engine.
+  const clinicianDelays = useMemo(
     () =>
       clinicians.reduce<Record<string, number>>(
-        (acc, c, i) => ({ ...acc, [c.id]: DEMO_CLINICIAN_DELAYS[i] ?? 0 }),
+        (acc, c) => ({
+          ...acc,
+          [c.id]: currentClinicianDelayMinutes(appointments, c.id, displayTime),
+        }),
         {}
       ),
-    [clinicians]
+    [clinicians, appointments, displayTime]
   );
-
-  const safetyBuffer = settings?.safetyBufferMinutes ?? 5;
 
   return (
     <div className="p-6 max-w-5xl mx-auto">
       <p className="text-sm text-gray-500 mb-6 tabular-nums">
         {formatDateWithTime(displayTime)}
       </p>
+
+      <WorkflowExplainer
+        thresholdMinutes={notifyThreshold}
+        leadMinutes={notifyLead}
+      />
 
       <section className="mb-8 flex items-center gap-4 flex-wrap">
         <div className="rounded-lg border border-gray-200 bg-white px-4 py-3 shadow-card-soft">
@@ -117,7 +126,7 @@ export default function TodayPage() {
               safetyBufferMinutes={safetyBuffer}
               variantIndex={i}
               displayTime={displayTime}
-              delayOverrideMinutes={DEMO_CLINICIAN_DELAYS[i] ?? 0}
+              delayOverrideMinutes={clinicianDelays[c.id] ?? 0}
             />
           ))}
         </div>
@@ -130,11 +139,10 @@ export default function TodayPage() {
         <UpcomingList
           appointments={appointments}
           clinicians={clinicians}
-          smsLogs={smsLogs}
+          now={displayTime}
           safetyBufferMinutes={safetyBuffer}
-          nowOverride={displayTime}
-          clinicianDelayOverrides={clinicianDelayOverrides}
-          textScheduleMinutesAhead={settings?.textScheduleMinutesAhead ?? 60}
+          thresholdMinutes={notifyThreshold}
+          leadMinutes={notifyLead}
         />
       </section>
     </div>

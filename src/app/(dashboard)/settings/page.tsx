@@ -13,7 +13,7 @@ export default function SettingsPage() {
   const [twilioFromNumber, setTwilioFromNumber] = useState("");
   const [delayThreshold, setDelayThreshold] = useState(10);
   const [safetyBuffer, setSafetyBuffer] = useState(5);
-  const [textScheduleMinutesAhead, setTextScheduleMinutesAhead] = useState(60);
+  const [notifyLeadMinutes, setNotifyLeadMinutes] = useState(45);
   const [smsDelayTemplate, setSmsDelayTemplate] = useState(defaultSmsDelayTemplate);
   const [saving, setSaving] = useState(false);
 
@@ -29,7 +29,7 @@ export default function SettingsPage() {
       setTwilioFromNumber(settings.twilioFromNumber);
       setDelayThreshold(settings.delayNotificationThresholdMinutes);
       setSafetyBuffer(settings.safetyBufferMinutes);
-      setTextScheduleMinutesAhead(settings.textScheduleMinutesAhead ?? 60);
+      setNotifyLeadMinutes(settings.notifyLeadMinutes ?? 45);
       setSmsDelayTemplate(settings.smsDelayTemplate ?? defaultSmsDelayTemplate);
     }
   }, [settings]);
@@ -43,7 +43,7 @@ export default function SettingsPage() {
       twilioFromNumber,
       delayNotificationThresholdMinutes: delayThreshold,
       safetyBufferMinutes: safetyBuffer,
-      textScheduleMinutesAhead: textScheduleMinutesAhead,
+      notifyLeadMinutes: notifyLeadMinutes,
       smsDelayTemplate: smsDelayTemplate || undefined,
     });
     setSaving(false);
@@ -148,8 +148,11 @@ export default function SettingsPage() {
           <h2 className="font-semibold text-gray-900">Thresholds</h2>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Notify when delay exceeds
+              Notify when a patient&apos;s projected wait exceeds
             </label>
+            <p className="text-xs text-gray-500 mb-1.5">
+              Based on the day projection, not a flat clinic-wide delay.
+            </p>
             <div className="flex items-center gap-2">
               <input
                 type="number"
@@ -180,15 +183,18 @@ export default function SettingsPage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              SMS Schedule (notify patients this many minutes before their appointment)
+              Notify lead time (send this many minutes before the original appointment)
             </label>
+            <p className="text-xs text-gray-500 mb-1.5">
+              Only patients whose projected wait exceeds the threshold above are texted.
+            </p>
             <div className="flex items-center gap-2">
               <input
                 type="number"
                 min={15}
                 max={240}
-                value={textScheduleMinutesAhead}
-                onChange={(e) => setTextScheduleMinutesAhead(Number(e.target.value))}
+                value={notifyLeadMinutes}
+                onChange={(e) => setNotifyLeadMinutes(Number(e.target.value))}
                 className="w-24 rounded-lg border border-gray-200 px-3 py-2 text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
               />
               <span className="text-sm text-gray-600">minutes</span>

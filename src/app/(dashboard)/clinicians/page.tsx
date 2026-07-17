@@ -5,15 +5,13 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { Avatar } from "@/components/Avatar";
 import { useStore } from "@/store/useStore";
-import { cumulativeDelayMinutes, formatDelay } from "@/lib/delayEngine";
+import { formatDelay } from "@/lib/delayEngine";
+import { currentClinicianDelayMinutes } from "@/lib/scheduleProjection";
 
-/** Match Today page: display-only delays for first 3 clinicians (13, 21, 5 min). */
-const DEMO_CLINICIAN_DELAYS = [13, 21, 5];
-
-/** Fixed display time (today 09:15) for consistent demo. */
+/** Fixed display time (today 09:45) for consistent demo — matches the Today page. */
 const DEMO_DISPLAY_TIME = (() => {
   const d = new Date();
-  d.setHours(9, 15, 0, 0);
+  d.setHours(9, 45, 0, 0);
   return d;
 })();
 
@@ -28,17 +26,13 @@ export default function CliniciansPage() {
   const now = useMemo(() => new Date(DEMO_DISPLAY_TIME.getTime()), []);
   const withDelay = useMemo(
     () =>
-      clinicians.map((c, i) => {
-        const computed = cumulativeDelayMinutes(now, appointments, c.id);
-        const delay = DEMO_CLINICIAN_DELAYS[i] ?? computed;
-        return {
-          ...c,
-          delay,
-          current: appointments.find(
-            (a) => a.clinicianId === c.id && a.actualStart && !a.actualEnd
-          ),
-        };
-      }),
+      clinicians.map((c) => ({
+        ...c,
+        delay: currentClinicianDelayMinutes(appointments, c.id, now),
+        current: appointments.find(
+          (a) => a.clinicianId === c.id && a.actualStart && !a.actualEnd
+        ),
+      })),
     [clinicians, appointments, now]
   );
 

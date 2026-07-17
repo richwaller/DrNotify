@@ -3,10 +3,14 @@
 import { useMemo, Fragment } from "react";
 import { motion } from "framer-motion";
 import type { Appointment, Clinician } from "@/types";
-import { revisedArrivalTime } from "@/lib/delayEngine";
+import { getAppointmentTypeMeta } from "@/lib/appointmentTypes";
+import {
+  projectUpcoming,
+  getNotifyDecision,
+  type NotifyState,
+} from "@/lib/scheduleProjection";
 
-function formatTime(iso: string): string {
-  const d = new Date(iso);
+function formatTime(d: Date): string {
   return d.toLocaleTimeString("en-US", {
     hour: "numeric",
     minute: "2-digit",
@@ -14,44 +18,54 @@ function formatTime(iso: string): string {
   });
 }
 
-/** Green tick: SMS sent. Grey x: not sent. Tooltip uses text schedule from Settings. */
-function SmsStatusIcon({
-  sent,
-  textScheduleMinutesAhead,
-}: {
-  sent: boolean;
-  textScheduleMinutesAhead?: number;
-}) {
-  const scheduleText =
-    textScheduleMinutesAhead != null
-      ? `Text schedule: ${textScheduleMinutesAhead} min before appointment`
-      : "";
-  const title = sent
-    ? `SMS sent${scheduleText ? ` (${scheduleText})` : ""}`
-    : `SMS not sent${scheduleText ? ` — sends ${scheduleText}` : ""}`;
+/** Projected-wait pill: green when on track, red when over threshold. */
+function DelayPill({ minutes, over }: { minutes: number; over: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium tabular-nums ${
+        over ? "bg-[#f28c88] text-[#8b2a26]" : "bg-[#b8e0c8] text-[#0d5c2e]"
+      }`}
+    >
+      {minutes <= 0 ? "On time" : `+${minutes} min`}
+    </span>
+  );
+}
 
-  if (sent) {
+/** Notify status derived from the projection + T-lead rule. */
+function NotifyStatus({
+  state,
+  notifyAt,
+}: {
+  state: NotifyState;
+  notifyAt: Date;
+}) {
+  if (state === "on_track") {
     return (
-      <span
-        className="inline-flex shrink-0 text-green-600"
-        title={title}
-        aria-label="SMS sent"
-      >
-        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-gray-300" />
+        No SMS needed
+      </span>
+    );
+  }
+  if (state === "sent") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-green-600">
+        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
         </svg>
+        SMS sent
       </span>
     );
   }
   return (
     <span
-      className="inline-flex shrink-0 text-gray-400"
-      title={title}
-      aria-label="SMS not sent"
+      className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600"
+      title="Will send automatically at this time (45 min before the original appointment)"
     >
-      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
       </svg>
+      Sends {formatTime(notifyAt)}
     </span>
   );
 }
@@ -59,38 +73,38 @@ function SmsStatusIcon({
 interface UpcomingListProps {
   appointments: Appointment[];
   clinicians: Clinician[];
-  smsLogs: { appointmentId: string; status: string }[];
+  now: Date;
   safetyBufferMinutes: number;
-  /** When set, use this time for "upcoming" filter (e.g. demo display time). */
-  nowOverride?: Date;
-  /** When set, revised arrival times use these delays (clinicianId -> minutes) instead of computed. */
-  clinicianDelayOverrides?: Record<string, number>;
-  /** Minutes before appointment to send text (from Settings → Thresholds). Used for tooltip/context. */
-  textScheduleMinutesAhead?: number;
+  /** Projected wait must be strictly greater than this to notify. */
+  thresholdMinutes: number;
+  /** Minutes before the original appointment time to send the SMS. */
+  leadMinutes: number;
 }
 
 export function UpcomingList({
   appointments,
   clinicians,
-  smsLogs,
+  now,
   safetyBufferMinutes,
-  nowOverride,
-  clinicianDelayOverrides,
-  textScheduleMinutesAhead,
+  thresholdMinutes,
+  leadMinutes,
 }: UpcomingListProps) {
-  const upcoming = useMemo(() => {
-    const now = nowOverride ?? new Date();
-    return appointments
-      .filter((a) => !a.actualStart && new Date(a.scheduledStart) >= now)
-      .sort(
-        (a, b) =>
-          new Date(a.scheduledStart).getTime() -
-          new Date(b.scheduledStart).getTime()
-      )
-      .slice(0, 20);
-  }, [appointments, nowOverride]);
+  const rows = useMemo(() => {
+    return projectUpcoming(appointments, now)
+      .slice(0, 20)
+      .map((projection) => ({
+        projection,
+        decision: getNotifyDecision(
+          projection,
+          now,
+          thresholdMinutes,
+          leadMinutes,
+          safetyBufferMinutes
+        ),
+      }));
+  }, [appointments, now, thresholdMinutes, leadMinutes, safetyBufferMinutes]);
 
-  if (upcoming.length === 0) {
+  if (rows.length === 0) {
     return (
       <motion.div
         initial={{ opacity: 0 }}
@@ -107,51 +121,73 @@ export function UpcomingList({
       initial={{ opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.15 }}
-      className="rounded-lg border border-gray-200 bg-white overflow-hidden shadow-card-soft"
+      className="overflow-x-auto rounded-lg border border-gray-200 bg-white shadow-card-soft"
     >
-      {/* Single grid so header and row columns share widths — revised time stays under "Revised Appointment" */}
-      <div className="grid grid-cols-[1fr_minmax(7rem,auto)_auto] gap-x-4 items-center">
+      <div className="grid min-w-[720px] grid-cols-[1.4fr_auto_auto_auto_auto_auto] items-center gap-x-4">
         {/* Header row */}
-        <h2 className="font-semibold text-gray-900 px-5 py-3 border-b border-gray-200 bg-gray-50/50">
-          Upcoming Patients
-        </h2>
-        <span className="text-xs font-medium text-gray-500 px-5 py-3 border-b border-gray-200 bg-gray-50/50 text-center">
-          Revised Appointment
-        </span>
-        <span
-          className="text-xs font-medium text-gray-500 px-5 py-3 border-b border-gray-200 bg-gray-50/50 shrink-0 w-16 text-center"
-          title={textScheduleMinutesAhead != null ? `Text schedule: ${textScheduleMinutesAhead} min before` : undefined}
-        >
-          SMS Sent
-        </span>
-        {/* Data rows — same grid, so columns align with header */}
-        {upcoming.map((apt) => {
+        {[
+          "Patient",
+          "Type",
+          "Expected",
+          "Projected wait",
+          "Revised arrival",
+          "Notify (T-45)",
+        ].map((label, i) => (
+          <span
+            key={label}
+            className={`text-xs font-medium uppercase tracking-wide text-gray-500 px-5 py-3 border-b border-gray-200 bg-gray-50/50 ${
+              i === 0 ? "" : "text-center"
+            }`}
+          >
+            {label}
+          </span>
+        ))}
+
+        {/* Data rows */}
+        {rows.map(({ projection, decision }) => {
+          const apt = projection.appointment;
           const clinician = clinicians.find((c) => c.id === apt.clinicianId);
-          const delayOverride = clinicianDelayOverrides?.[apt.clinicianId];
-          const revised = revisedArrivalTime(
-            apt,
-            appointments,
-            safetyBufferMinutes,
-            delayOverride
-          );
-          const sms = smsLogs.find((l) => l.appointmentId === apt.id);
+          const typeMeta = getAppointmentTypeMeta(apt.appointmentType);
+          const over = decision.state !== "on_track";
           return (
             <Fragment key={apt.id}>
               <div className="min-w-0 px-5 py-3 border-b border-gray-100">
                 <p className="font-medium text-gray-900 truncate">{apt.patient.name}</p>
                 <p className="text-sm text-gray-500 truncate">
-                  {clinician?.name} · {formatTime(apt.scheduledStart)}
+                  {clinician?.name} · booked {formatTime(projection.scheduledStart)}
                 </p>
               </div>
-              <span className="text-sm text-gray-600 whitespace-nowrap px-5 py-3 border-b border-gray-100 text-center min-w-0">
-                {formatTime(revised)}
-              </span>
-              <span className="shrink-0 px-5 py-3 border-b border-gray-100 w-16 flex justify-center">
-                <SmsStatusIcon
-                  sent={Boolean(sms && (sms.status === "sent" || sms.status === "delivered"))}
-                  textScheduleMinutesAhead={textScheduleMinutesAhead}
-                />
-              </span>
+
+              <div className="px-5 py-3 border-b border-gray-100 flex justify-center">
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${typeMeta.colorClass}`}
+                >
+                  {typeMeta.shortLabel}
+                </span>
+              </div>
+
+              <div className="px-5 py-3 border-b border-gray-100 text-center whitespace-nowrap">
+                <span className="text-sm font-medium text-gray-900 tabular-nums">
+                  ~{projection.expectedDurationMinutes} min
+                </span>
+                <span className="block text-xs text-gray-400 tabular-nums">
+                  booked {typeMeta.scheduledDurationMinutes}
+                </span>
+              </div>
+
+              <div className="px-5 py-3 border-b border-gray-100 flex justify-center">
+                <DelayPill minutes={projection.projectedDelayMinutes} over={over} />
+              </div>
+
+              <div className="px-5 py-3 border-b border-gray-100 text-center whitespace-nowrap">
+                <span className="text-sm text-gray-900 tabular-nums">
+                  {formatTime(decision.recommendedArrival)}
+                </span>
+              </div>
+
+              <div className="px-5 py-3 border-b border-gray-100 flex justify-center">
+                <NotifyStatus state={decision.state} notifyAt={decision.notifyAt} />
+              </div>
             </Fragment>
           );
         })}

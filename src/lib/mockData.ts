@@ -36,9 +36,14 @@ const patients: Patient[] = [
 ];
 
 /**
- * c1: On time — first started on time, will end on time
- * c2: 12 min behind — started 12 min late, current in progress
- * c3: 28 min behind — started 28 min late, current in progress
+ * Demo scenario — three clinicians, all mid-morning (demo "now" is 09:45).
+ * Each has a back-to-back schedule so the day-projection engine can roll delay
+ * forward using modelled (learned) durations per GP appointment type.
+ *
+ *   c1 Dr. Chen     — on track. Projected waits stay under 10 min → NO SMS.
+ *   c2 Dr. Wilson   — behind, but a script renewal lets him recover. Early
+ *                     patients notified; later ones drop back under 10 → NO SMS.
+ *   c3 Dr. Martinez — complex consults compound. Every downstream patient > 10 → SMS.
  */
 export function getMockAppointments(): Appointment[] {
   const base = new Date();
@@ -50,144 +55,65 @@ export function getMockAppointments(): Appointment[] {
     return d.toISOString();
   }
 
-  return [
-    // Dr. Chen (c1) — on time
-    {
-      id: "a1",
-      clinicianId: "c1",
-      patientId: "p1",
-      patient: patients[0],
-      scheduledStart: t(9, 0),
-      scheduledEnd: t(9, 20),
-      actualStart: t(9, 0),
-      actualEnd: t(9, 20),
-      scheduledDurationMinutes: 20,
-    },
-    {
-      id: "a2",
-      clinicianId: "c1",
-      patientId: "p2",
-      patient: patients[1],
-      scheduledStart: t(9, 20),
-      scheduledEnd: t(9, 40),
-      actualStart: t(9, 20),
-      actualEnd: null, // in progress
-      scheduledDurationMinutes: 20,
-    },
-    {
-      id: "a3",
-      clinicianId: "c1",
-      patientId: "p3",
-      patient: patients[2],
-      scheduledStart: t(9, 40),
-      scheduledEnd: t(10, 0),
-      actualStart: null,
-      actualEnd: null,
-      scheduledDurationMinutes: 20,
-    },
-    // Dr. Wilson (c2) — 12 min behind
-    {
-      id: "a4",
-      clinicianId: "c2",
-      patientId: "p4",
-      patient: patients[3],
-      scheduledStart: t(9, 0),
-      scheduledEnd: t(9, 25),
-      actualStart: t(9, 12), // 12 min late
-      actualEnd: t(9, 35),
-      scheduledDurationMinutes: 25,
-    },
-    {
-      id: "a5",
-      clinicianId: "c2",
-      patientId: "p5",
-      patient: patients[4],
-      scheduledStart: t(9, 25),
-      scheduledEnd: t(9, 50),
-      actualStart: t(9, 35),
-      actualEnd: null,
-      scheduledDurationMinutes: 25,
-    },
-    {
-      id: "a6",
-      clinicianId: "c2",
-      patientId: "p6",
-      patient: patients[5],
-      scheduledStart: t(9, 50),
-      scheduledEnd: t(10, 15),
-      actualStart: null,
-      actualEnd: null,
-      scheduledDurationMinutes: 25,
-    },
-    // Dr. Martinez (c3) — 28 min behind
-    {
-      id: "a7",
-      clinicianId: "c3",
-      patientId: "p7",
-      patient: patients[6],
-      scheduledStart: t(9, 0),
-      scheduledEnd: t(9, 30),
-      actualStart: t(9, 28), // 28 min late
-      actualEnd: t(9, 55),
-      scheduledDurationMinutes: 30,
-    },
-    {
-      id: "a8",
-      clinicianId: "c3",
-      patientId: "p8",
-      patient: patients[7],
-      scheduledStart: t(9, 30),
-      scheduledEnd: t(10, 0),
-      actualStart: t(9, 55),
-      actualEnd: null,
-      scheduledDurationMinutes: 30,
-    },
-    {
-      id: "a9",
-      clinicianId: "c3",
-      patientId: "p9",
-      patient: patients[8],
-      scheduledStart: t(10, 0),
-      scheduledEnd: t(10, 30),
-      actualStart: null,
-      actualEnd: null,
-      scheduledDurationMinutes: 30,
-    },
-    // Upcoming schedule (afternoon) — visible in "Upcoming Patients"
-    { id: "a10", clinicianId: "c1", patientId: "p4", patient: patients[3], scheduledStart: t(14, 0), scheduledEnd: t(14, 20), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
-    { id: "a11", clinicianId: "c1", patientId: "p5", patient: patients[4], scheduledStart: t(14, 20), scheduledEnd: t(14, 40), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
-    { id: "a12", clinicianId: "c1", patientId: "p6", patient: patients[5], scheduledStart: t(14, 40), scheduledEnd: t(15, 0), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
-    { id: "a13", clinicianId: "c2", patientId: "p7", patient: patients[6], scheduledStart: t(14, 0), scheduledEnd: t(14, 25), actualStart: null, actualEnd: null, scheduledDurationMinutes: 25 },
-    { id: "a14", clinicianId: "c2", patientId: "p8", patient: patients[7], scheduledStart: t(14, 25), scheduledEnd: t(14, 50), actualStart: null, actualEnd: null, scheduledDurationMinutes: 25 },
-    { id: "a15", clinicianId: "c2", patientId: "p9", patient: patients[8], scheduledStart: t(14, 50), scheduledEnd: t(15, 15), actualStart: null, actualEnd: null, scheduledDurationMinutes: 25 },
-    { id: "a16", clinicianId: "c3", patientId: "p1", patient: patients[0], scheduledStart: t(15, 0), scheduledEnd: t(15, 30), actualStart: null, actualEnd: null, scheduledDurationMinutes: 30 },
-    { id: "a17", clinicianId: "c3", patientId: "p2", patient: patients[1], scheduledStart: t(15, 30), scheduledEnd: t(16, 0), actualStart: null, actualEnd: null, scheduledDurationMinutes: 30 },
-    { id: "a18", clinicianId: "c3", patientId: "p3", patient: patients[2], scheduledStart: t(16, 0), scheduledEnd: t(16, 30), actualStart: null, actualEnd: null, scheduledDurationMinutes: 30 },
+  type Row = Omit<Appointment, "patient" | "patientId"> & { patientIndex: number };
+
+  const rows: Row[] = [
+    // ---- Dr. Chen (c1) — on track ----
+    { id: "a1", clinicianId: "c1", patientIndex: 0, appointmentType: "standard_consult", scheduledStart: t(9, 0), scheduledEnd: t(9, 15), actualStart: t(9, 0), actualEnd: t(9, 16), scheduledDurationMinutes: 15 },
+    { id: "a2", clinicianId: "c1", patientIndex: 1, appointmentType: "standard_consult", scheduledStart: t(9, 15), scheduledEnd: t(9, 30), actualStart: t(9, 16), actualEnd: t(9, 33), scheduledDurationMinutes: 15 },
+    { id: "a3", clinicianId: "c1", patientIndex: 2, appointmentType: "script_renewal", scheduledStart: t(9, 30), scheduledEnd: t(9, 45), actualStart: t(9, 33), actualEnd: null, scheduledDurationMinutes: 15 },
+    { id: "a4", clinicianId: "c1", patientIndex: 3, appointmentType: "standard_consult", scheduledStart: t(9, 45), scheduledEnd: t(10, 0), actualStart: null, actualEnd: null, scheduledDurationMinutes: 15 },
+    { id: "a5", clinicianId: "c1", patientIndex: 4, appointmentType: "results_review", scheduledStart: t(10, 0), scheduledEnd: t(10, 15), actualStart: null, actualEnd: null, scheduledDurationMinutes: 15 },
+    { id: "a6", clinicianId: "c1", patientIndex: 5, appointmentType: "standard_consult", scheduledStart: t(10, 15), scheduledEnd: t(10, 30), actualStart: null, actualEnd: null, scheduledDurationMinutes: 15 },
+
+    // ---- Dr. Wilson (c2) — behind, recovers after a script renewal ----
+    { id: "b1", clinicianId: "c2", patientIndex: 6, appointmentType: "new_patient", scheduledStart: t(9, 0), scheduledEnd: t(9, 20), actualStart: t(9, 10), actualEnd: t(9, 38), scheduledDurationMinutes: 20 },
+    { id: "b2", clinicianId: "c2", patientIndex: 7, appointmentType: "standard_consult", scheduledStart: t(9, 20), scheduledEnd: t(9, 40), actualStart: t(9, 38), actualEnd: null, scheduledDurationMinutes: 20 },
+    { id: "b3", clinicianId: "c2", patientIndex: 8, appointmentType: "standard_consult", scheduledStart: t(9, 40), scheduledEnd: t(10, 0), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
+    { id: "b4", clinicianId: "c2", patientIndex: 0, appointmentType: "script_renewal", scheduledStart: t(10, 0), scheduledEnd: t(10, 20), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
+    { id: "b5", clinicianId: "c2", patientIndex: 1, appointmentType: "standard_consult", scheduledStart: t(10, 20), scheduledEnd: t(10, 40), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
+    { id: "b6", clinicianId: "c2", patientIndex: 2, appointmentType: "results_review", scheduledStart: t(10, 40), scheduledEnd: t(11, 0), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
+
+    // ---- Dr. Martinez (c3) — complex consults compound the delay ----
+    { id: "d1", clinicianId: "c3", patientIndex: 3, appointmentType: "complex_consult", scheduledStart: t(9, 0), scheduledEnd: t(9, 30), actualStart: t(9, 18), actualEnd: t(9, 44), scheduledDurationMinutes: 30 },
+    { id: "d2", clinicianId: "c3", patientIndex: 4, appointmentType: "complex_consult", scheduledStart: t(9, 30), scheduledEnd: t(10, 0), actualStart: t(9, 44), actualEnd: null, scheduledDurationMinutes: 30 },
+    { id: "d3", clinicianId: "c3", patientIndex: 5, appointmentType: "new_patient", scheduledStart: t(10, 0), scheduledEnd: t(10, 20), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
+    { id: "d4", clinicianId: "c3", patientIndex: 6, appointmentType: "standard_consult", scheduledStart: t(10, 20), scheduledEnd: t(10, 40), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
+    { id: "d5", clinicianId: "c3", patientIndex: 7, appointmentType: "script_renewal", scheduledStart: t(10, 40), scheduledEnd: t(11, 0), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
+    { id: "d6", clinicianId: "c3", patientIndex: 8, appointmentType: "minor_procedure", scheduledStart: t(11, 0), scheduledEnd: t(11, 20), actualStart: null, actualEnd: null, scheduledDurationMinutes: 20 },
   ];
+
+  return rows.map(({ patientIndex, ...rest }) => ({
+    ...rest,
+    patientId: patients[patientIndex].id,
+    patient: patients[patientIndex],
+  }));
 }
 
-/** Mock SMS logs for some upcoming appointments so the UI shows "SMS Sent" for a few rows. */
+/**
+ * Mock SMS logs — the patients whose projected wait already exceeded the
+ * threshold and whose notify window (T-45) has passed by the demo "now" (09:45).
+ * These are the appointments the day-projection engine would already have texted.
+ */
 export function getMockSmsLogs(): SmsLog[] {
   const appointments = getMockAppointments();
-  const demoTime = new Date();
-  demoTime.setHours(9, 15, 0, 0);
-  const upcoming = appointments
-    .filter((a) => !a.actualStart && new Date(a.scheduledStart) >= demoTime)
-    .sort((a, b) => new Date(a.scheduledStart).getTime() - new Date(b.scheduledStart).getTime())
-    .slice(0, 5);
+  const alreadyNotifiedIds = ["b3", "d3"]; // over 10 min projected wait, T-45 passed
   const sentAt = new Date();
-  sentAt.setMinutes(sentAt.getMinutes() - 30);
-  return upcoming.slice(0, 3).map((apt, i) => ({
-    id: `sms-mock-${apt.id}`,
-    appointmentId: apt.id,
-    patientId: apt.patientId,
-    patientName: apt.patient.name,
-    patientPhone: apt.patient.phone,
-    message: `Your appointment is at ${new Date(apt.scheduledStart).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`,
-    status: "delivered" as const,
-    sentAt: sentAt.toISOString(),
-    twilioSid: `SM${String(i + 1).padStart(32, "0")}`,
-  }));
+  sentAt.setMinutes(sentAt.getMinutes() - 20);
+  return alreadyNotifiedIds
+    .map((id) => appointments.find((a) => a.id === id))
+    .filter((a): a is NonNullable<typeof a> => Boolean(a))
+    .map((apt, i) => ({
+      id: `sms-mock-${apt.id}`,
+      appointmentId: apt.id,
+      patientId: apt.patientId,
+      patientName: apt.patient.name,
+      patientPhone: apt.patient.phone,
+      message: `Hi ${apt.patient.name.split(" ").slice(-1)[0]}, your appointment is running behind. Please plan to arrive a little later than booked — details to follow.`,
+      status: "delivered" as const,
+      sentAt: sentAt.toISOString(),
+      twilioSid: `SM${String(i + 1).padStart(32, "0")}`,
+    }));
 }
 
 /** Median of an array of numbers (sorts a copy; returns 0 for empty). */
@@ -290,5 +216,6 @@ export const defaultSettings = {
   delayNotificationThresholdMinutes: 10,
   safetyBufferMinutes: 5,
   textScheduleMinutesAhead: 60,
+  notifyLeadMinutes: 45,
   smsDelayTemplate: defaultSmsDelayTemplate,
 };
