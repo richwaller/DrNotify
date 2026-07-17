@@ -6,26 +6,7 @@ import { ClinicianCard } from "@/components/ClinicianCard";
 import { UpcomingList } from "@/components/UpcomingList";
 import { WorkflowExplainer } from "@/components/WorkflowExplainer";
 import { currentClinicianDelayMinutes } from "@/lib/scheduleProjection";
-
-function formatDateWithTime(d: Date): string {
-  const weekday = d.toLocaleDateString("en-GB", { weekday: "long" });
-  const day = d.toLocaleDateString("en-GB", { day: "2-digit" });
-  const month = d.toLocaleDateString("en-GB", { month: "short" });
-  const year = d.toLocaleDateString("en-GB", { year: "numeric" });
-  const time = d.toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-  return `${weekday}, ${day}/${month}/${year}, ${time}`;
-}
-
-/** Fixed display time for demo: today 09:45 (clock and delays are display-only). */
-const DEMO_DISPLAY_TIME = (() => {
-  const d = new Date();
-  d.setHours(9, 45, 0, 0);
-  return d;
-})();
+import { formatDemoDateWithTime, getDemoDisplayTime } from "@/lib/demoTime";
 
 /** Mock stats for avg appointment today and vs 30-day (replace with real data later). */
 const MOCK_AVG_APPOINTMENT_TODAY_MIN = 23;
@@ -42,7 +23,7 @@ export default function TodayPage() {
     sendSms,
   } = useStore();
   const [sending, setSending] = useState(false);
-  const displayTime = useMemo(() => new Date(DEMO_DISPLAY_TIME.getTime()), []);
+  const displayTime = useMemo(() => getDemoDisplayTime(), []);
 
   const safetyBuffer = settings?.safetyBufferMinutes ?? 5;
   const notifyThreshold = settings?.delayNotificationThresholdMinutes ?? 10;
@@ -64,7 +45,7 @@ export default function TodayPage() {
   return (
     <div className="p-6 max-w-5xl mx-auto">
       <p className="text-sm text-gray-500 mb-6 tabular-nums">
-        {formatDateWithTime(displayTime)}
+        {formatDemoDateWithTime(displayTime)}
       </p>
 
       <WorkflowExplainer

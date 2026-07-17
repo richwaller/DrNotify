@@ -1,21 +1,10 @@
 /**
- * Demo data: 3 clinicians, realistic mix of on-time, 12 min behind, 28 min behind.
- * All times are for "today" in local time; we use ISO strings for API consistency.
+ * Demo data: 3 clinicians, mid-morning GP day (demo "now" is 09:45 UTC wall-clock).
+ * Times use UTC so Vercel and local sandboxes show the same schedule.
  */
 
 import type { Appointment, Clinician, Patient, DayTrend, ClinicianTrend, SmsLog } from "@/types";
-
-function todayISO(hour: number, minute: number): string {
-  const d = new Date();
-  d.setHours(hour, minute, 0, 0);
-  return d.toISOString();
-}
-
-function addMinutes(iso: string, minutes: number): string {
-  const d = new Date(iso);
-  d.setMinutes(d.getMinutes() + minutes);
-  return d.toISOString();
-}
+import { demoTodayAtISO } from "./demoTime";
 
 export const mockClinicians: Clinician[] = [
   { id: "c1", name: "Dr. Sarah Chen", title: "GP", avatarUrl: "/Dr1profilepic.jpg" },
@@ -46,13 +35,8 @@ const patients: Patient[] = [
  *   c3 Dr. Martinez — complex consults compound. Every downstream patient > 10 → SMS.
  */
 export function getMockAppointments(): Appointment[] {
-  const base = new Date();
-  const todayStart = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 8, 0, 0);
-
   function t(h: number, m: number): string {
-    const d = new Date(todayStart);
-    d.setHours(h, m, 0, 0);
-    return d.toISOString();
+    return demoTodayAtISO(h, m);
   }
 
   type Row = Omit<Appointment, "patient" | "patientId"> & { patientIndex: number };

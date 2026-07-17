@@ -6,15 +6,11 @@
 import type { Appointment, Settings, SmsLog } from "@/types";
 import { store } from "./store";
 import { projectAppointment, getNotifyDecision } from "./scheduleProjection";
+import { formatDemoTimeForSms } from "./demoTime";
 
-/** Format time for SMS e.g. "10:25am" */
+/** Format time for SMS e.g. "10:25am" (demo wall-clock) */
 function formatTimeForSms(iso: string): string {
-  const d = new Date(iso);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? "pm" : "am";
-  const h12 = h % 12 || 12;
-  return `${h12}:${m.toString().padStart(2, "0")}${ampm}`;
+  return formatDemoTimeForSms(iso);
 }
 
 /** Derive last name from full name (last word); title we don't have so use empty unless we add it later */

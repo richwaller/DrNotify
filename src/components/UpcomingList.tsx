@@ -9,14 +9,7 @@ import {
   getNotifyDecision,
   type NotifyState,
 } from "@/lib/scheduleProjection";
-
-function formatTime(d: Date): string {
-  return d.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
+import { formatDemoTime } from "@/lib/demoTime";
 
 /** Projected-wait pill: green when on track, red when over threshold. */
 function DelayPill({ minutes, over }: { minutes: number; over: boolean }) {
@@ -65,7 +58,7 @@ function NotifyStatus({
       <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
       </svg>
-      Sends {formatTime(notifyAt)}
+      Sends {formatDemoTime(notifyAt)}
     </span>
   );
 }
@@ -154,7 +147,7 @@ export function UpcomingList({
               <div className="min-w-0 px-5 py-3 border-b border-gray-100">
                 <p className="font-medium text-gray-900 truncate">{apt.patient.name}</p>
                 <p className="text-sm text-gray-500 truncate">
-                  {clinician?.name} · booked {formatTime(projection.scheduledStart)}
+                  {clinician?.name} · booked {formatDemoTime(projection.scheduledStart)}
                 </p>
               </div>
 
@@ -181,7 +174,7 @@ export function UpcomingList({
 
               <div className="px-5 py-3 border-b border-gray-100 text-center whitespace-nowrap">
                 <span className="text-sm text-gray-900 tabular-nums">
-                  {formatTime(decision.recommendedArrival)}
+                  {formatDemoTime(decision.recommendedArrival)}
                 </span>
               </div>
 

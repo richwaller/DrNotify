@@ -7,13 +7,7 @@ import { Avatar } from "@/components/Avatar";
 import { useStore } from "@/store/useStore";
 import { formatDelay } from "@/lib/delayEngine";
 import { currentClinicianDelayMinutes } from "@/lib/scheduleProjection";
-
-/** Fixed display time (today 09:45) for consistent demo — matches the Today page. */
-const DEMO_DISPLAY_TIME = (() => {
-  const d = new Date();
-  d.setHours(9, 45, 0, 0);
-  return d;
-})();
+import { getDemoDisplayTime } from "@/lib/demoTime";
 
 export default function CliniciansPage() {
   const { clinicians, appointments, addClinician } = useStore();
@@ -23,7 +17,7 @@ export default function CliniciansPage() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
 
-  const now = useMemo(() => new Date(DEMO_DISPLAY_TIME.getTime()), []);
+  const now = useMemo(() => getDemoDisplayTime(), []);
   const withDelay = useMemo(
     () =>
       clinicians.map((c) => ({

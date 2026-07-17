@@ -9,15 +9,7 @@ import {
   currentDurationMinutes,
   formatDelay,
 } from "@/lib/delayEngine";
-
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
+import { formatDemoTime } from "@/lib/demoTime";
 
 interface ClinicianCardProps {
   clinician: Clinician;
@@ -109,8 +101,8 @@ export function ClinicianCard({
             </p>
             <p className="font-medium text-gray-900">{current.patient.name}</p>
             <div className="mt-2 flex flex-wrap gap-4 text-sm text-gray-600">
-              <span>Scheduled: {formatTime(current.scheduledStart)}</span>
-              <span>Started: {formatTime(current.actualStart!)}</span>
+              <span>Scheduled: {formatDemoTime(current.scheduledStart)}</span>
+              <span>Started: {formatDemoTime(current.actualStart!)}</span>
               <span className="tabular-nums font-medium">
                 Duration: {currentDuration ?? 0} min
               </span>
